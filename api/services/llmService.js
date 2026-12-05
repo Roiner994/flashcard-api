@@ -10,7 +10,7 @@ class LLMService {
         apiKey: process.env.GROQ_API_KEY,
         type: 'openai',
         url: 'https://api.groq.com/openai/v1/chat/completions',
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-120b', // llama-3.3-70b-versatile fue retirado por Groq (404 desde 2026-12)
       },
       {
         id: 'openrouter',
