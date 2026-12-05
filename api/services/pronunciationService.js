@@ -35,7 +35,19 @@ async function transcribe(buffer, mimetype) {
     throw new Error(`Groq transcription failed (${res.status}): ${body.slice(0, 200)}`);
   }
   const json = await res.json();
-  return { text: (json.text || '').trim(), duration: Number(json.duration) || 0 };
+  return { text: textFromWhisper(json), duration: Number(json.duration) || 0 };
+}
+
+// Whisper inventa palabras ante silencio o ruido (" you", " ."). Se descartan los segmentos que el
+// propio modelo marca como "sin voz" y el texto sin letras ni números, para responder "no te
+// escuchamos" en vez de marcar todo en rojo.
+const NO_SPEECH_THRESHOLD = 0.6;
+function textFromWhisper(json) {
+  const segments = Array.isArray(json?.segments) && json.segments.length ? json.segments : null;
+  const text = segments
+    ? segments.filter((s) => !(Number(s.no_speech_prob) > NO_SPEECH_THRESHOLD)).map((s) => s.text || '').join('')
+    : json?.text || '';
+  return /[a-z0-9]/i.test(text) ? text.trim() : '';
 }
 
 const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
@@ -128,4 +140,4 @@ function compare(targetText, transcript) {
   return { score, words: words.map(({ text, status }) => ({ text, status })) };
 }
 
-module.exports = { transcribe, compare };
+module.exports = { transcribe, compare, textFromWhisper };
