@@ -3,6 +3,9 @@ const cors = require('cors');
 require('dotenv').config();
 const llmService = require('./services/llmService');
 const { supabase } = require('./lib/supabase');
+const multer = require('multer');
+const requireUser = require('./middleware/requireUser');
+const pronunciationService = require('./services/pronunciationService');
 
 const app = express();
 
@@ -139,6 +142,85 @@ app.post('/api/challenge', async (req, res) => {
       error: 'Failed to evaluate challenge', 
       details: error.message 
     });
+  }
+});
+
+// ── Pronunciation ────────────────────────────────────────────────────
+const pronunciationUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } }).single('audio');
+const uploadAudio = (req, res, next) => {
+  pronunciationUpload(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'too_large' });
+      return res.status(400).json({ error: 'bad_upload' });
+    }
+    next();
+  });
+};
+
+app.post('/api/pronunciation', checkSupabase, requireUser, uploadAudio, async (req, res) => {
+  const targetText = (req.body?.target_text || '').trim();
+  const cardId = (req.body?.card_id || '').trim();
+  if (!req.file || !targetText || !cardId) {
+    return res.status(400).json({ error: 'audio, target_text and card_id are required' });
+  }
+  if (targetText.length > 300) {
+    return res.status(400).json({ error: 'target_text too long' });
+  }
+
+  try {
+    const dailyLimit = parseInt(process.env.PRONUNCIATION_DAILY_LIMIT, 10) || 150;
+    const startOfDay = new Date();
+    startOfDay.setUTCHours(0, 0, 0, 0);
+    const { count, error: countError } = await supabase
+      .from('pronunciation_attempts')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', req.user.id)
+      .gte('created_at', startOfDay.toISOString());
+    if (countError) throw new Error(countError.message);
+    if ((count || 0) >= dailyLimit) {
+      return res.status(429).json({ error: 'daily_limit', message: 'Llegaste al límite de hoy, vuelve mañana' });
+    }
+
+    const { text: transcript, duration } = await pronunciationService.transcribe(req.file.buffer, req.file.mimetype);
+    if (duration > 15.5) return res.status(400).json({ error: 'too_long' });
+    if (!transcript) return res.status(422).json({ error: 'no_speech' });
+
+    const { score, words } = pronunciationService.compare(targetText, transcript);
+    const missed = words.filter((w) => w.status === 'missed').map((w) => w.text);
+
+    let tip = null;
+    if (missed.length > 0) {
+      try {
+        const result = await Promise.race([
+          llmService.generateCompletion([
+            {
+              role: 'system',
+              content: `Eres un coach de pronunciación de inglés para hispanohablantes. Da un consejo breve (1-2 frases, en español) sobre cómo pronunciar las palabras indicadas; incluye la IPA si ayuda. Responde SOLO un JSON válido: {"tip": string}.`
+            },
+            { role: 'user', content: `Frase: "${targetText}"\nPalabras que no se entendieron: ${missed.join(', ')}\nLo que se escuchó: "${transcript}"` }
+          ]),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('tip timeout')), 3000)),
+        ]);
+        tip = typeof result?.tip === 'string' ? result.tip : null;
+      } catch (e) {
+        console.warn('Pronunciation tip skipped:', e.message);
+      }
+    }
+
+    const { error: insertError } = await supabase.from('pronunciation_attempts').insert({
+      user_id: req.user.id,
+      card_id: cardId,
+      target_text: targetText,
+      transcript,
+      score,
+      missed_words: missed,
+    });
+    if (insertError) console.error('Error saving pronunciation attempt:', insertError.message);
+
+    res.json({ transcript, score, words, tip });
+  } catch (error) {
+    console.error('Error in /api/pronunciation:', error.message);
+    res.status(500).json({ error: 'Failed to evaluate pronunciation', details: error.message });
   }
 });
 
