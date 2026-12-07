@@ -73,6 +73,46 @@ class LLMService {
     throw new Error(`All LLM providers failed. Last error: ${lastError?.message}`);
   }
 
+  /**
+   * Visión: una imagen + un prompt, solo Groq (qwen/qwen3.8-27b). Devuelve JSON o texto.
+   */
+  async generateVision({ prompt, imageBuffer, mimeType, jsonMode = true, timeout = 30000 }) {
+    const apiKey = process.env.GROQ_API_KEY;
+    if (!apiKey || apiKey.includes('your_')) throw new Error('GROQ_API_KEY not configured');
+    const payload = {
+      model: 'qwen/qwen3.8-27b',
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBuffer.toString('base64')}` } },
+        ],
+      }],
+      response_format: jsonMode ? { type: 'json_object' } : undefined,
+    };
+    const send = () => axios.post('https://api.groq.com/openai/v1/chat/completions', payload, {
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      timeout,
+    });
+    let response;
+    try {
+      response = await send();
+    } catch (err) {
+      // Groq limita los tokens de entrada por minuto en visión: si pide esperar poco, espera y reintenta una vez.
+      const wait = Number(err.response?.headers?.['retry-after']);
+      if (err.response?.status === 429 && wait > 0 && wait <= 15) {
+        await new Promise((r) => setTimeout(r, (wait + 0.5) * 1000));
+        response = await send();
+      } else {
+        throw err;
+      }
+    }
+    let content = response.data.choices[0]?.message?.content || '';
+    if (!jsonMode) return content;
+    content = content.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    return JSON.parse(content);
+  }
+
   async executeProvider(provider, messages, options) {
     if (provider.type === 'openai') {
       return this.executeOpenAI(provider, messages, options);
@@ -93,7 +133,7 @@ class LLMService {
         'Authorization': `Bearer ${provider.apiKey}`,
         'Content-Type': 'application/json',
       },
-      timeout: 15000,
+      timeout: options.timeout || 15000,
     });
 
     const content = response.data.choices[0]?.message?.content;
