@@ -6,6 +6,8 @@ const { supabase } = require('./lib/supabase');
 const multer = require('multer');
 const requireUser = require('./middleware/requireUser');
 const pronunciationService = require('./services/pronunciationService');
+const createLearningRouter = require('./routes/learning');
+const createExtensionRouter = require('./routes/extension');
 
 const app = express();
 
@@ -223,6 +225,9 @@ app.post('/api/pronunciation', checkSupabase, requireUser, uploadAudio, async (r
     res.status(500).json({ error: 'Failed to evaluate pronunciation', details: error.message });
   }
 });
+
+app.use('/api', createLearningRouter({ supabase, requireUser, checkSupabase }));
+app.use('/api', createExtensionRouter({ supabase, requireUser, checkSupabase }));
 
 app.get('/api/community/explore', checkSupabase, ensureCacheReady, async (req, res) => {
   try {
