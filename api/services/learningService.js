@@ -60,7 +60,7 @@ async function define({ word, sentence }) {
   const system = `Eres un diccionario inglés-español para hispanohablantes que aprenden inglés. Responde SOLO un JSON válido con esta forma exacta:
 {"word": string, "spanish_meaning": string, "definition": string, "phonetic": string, "part_of_speech": string, "examples": string[]}
 Reglas:
-- "word": la forma base (lema) de la palabra, p. ej. "booked" -> "book", "running" -> "run". Si es una expresión o frase de varias palabras, devuélvela tal cual.
+- "word": la forma base (lema) de la palabra SEGÚN SU FUNCIÓN en la frase: verbo conjugado -> infinitivo ("booked" -> "book", "is running" -> "run"); sustantivo plural -> singular. Si en la frase funciona como adjetivo o sustantivo, se queda como está ("an overwhelming crowd" -> "overwhelming", "a tall building" -> "building"). Si es una expresión o frase de varias palabras, devuélvela tal cual. "word", "spanish_meaning" y "part_of_speech" deben corresponder a la misma función.
 - "spanish_meaning": el significado en español (1 a 4 palabras) que corresponde al USO en la frase dada, no el más común. Ej.: "book" en "I need to book a table" = "reservar".
 - "definition": definición simple en inglés (una frase, nivel A2-B1) para ese mismo uso.
 - "phonetic": pronunciación IPA SIN barras ni corchetes.
