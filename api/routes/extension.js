@@ -93,9 +93,16 @@ module.exports = function createExtensionRouter({ supabase, requireUser, checkSu
       let dup = await findDup(word);
       if (dup) return res.status(409).json({ error: 'duplicate', card: dup });
 
-      const { allowed } = await usage.checkAndCount(req.user.id, 'define');
-      if (!allowed) return res.status(429).json({ error: 'daily_limit' });
-      const def = await learningService.define({ word, sentence });
+      // Si el cliente ya mostró una definición (la ficha de la extensión), se guarda esa misma:
+      // lo que la persona vio es lo que queda en la tarjeta, y no se gasta otra consulta a la IA.
+      let def = req.body?.definition && typeof req.body.definition === 'object'
+        ? learningService.sanitizeDefinition(req.body.definition, { word, sentence })
+        : null;
+      if (!def) {
+        const { allowed } = await usage.checkAndCount(req.user.id, 'define');
+        if (!allowed) return res.status(429).json({ error: 'daily_limit' });
+        def = await learningService.define({ word, sentence });
+      }
 
       if (def.word.toLowerCase() !== word.toLowerCase()) {
         dup = await findDup(def.word);
