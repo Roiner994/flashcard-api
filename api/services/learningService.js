@@ -109,30 +109,32 @@ async function capturePhoto({ buffer, mimeType, knownWords = [] }) {
   // Paso 1: visión transcribe el texto en inglés.
   const text = await withRetry(async () => {
     const raw = await llmService.generateVision({
-      prompt: `Transcribe exactamente el texto en inglés que se lee en esta imagen, tal cual, conservando saltos de línea. No traduzcas ni agregues nada. Si no hay texto legible en inglés, devuelve una cadena vacía. Responde SOLO un JSON válido: {"text": string}`,
+      prompt: `Transcribe exactamente el texto en inglés que se lee en esta imagen. Une en una sola línea las líneas de un mismo párrafo y separa los párrafos con una línea en blanco. No traduzcas ni agregues nada. Si no hay texto legible en inglés, devuelve una cadena vacía. Responde SOLO un JSON válido: {"text": string}`,
       imageBuffer: buffer,
       mimeType,
       jsonMode: true,
     });
     if (!raw || typeof raw.text !== 'string') return null;
-    const t = raw.text.trim().slice(0, 6000);
+    // Un salto de línea suelto es solo el corte del renglón en la foto: se une; una línea en blanco separa párrafos.
+    const t = raw.text.replace(/\r/g, '').replace(/[ \t]*\n[ \t]*\n\s*/g, '\u0000').replace(/\s*\n\s*/g, ' ').replace(/\u0000/g, '\n\n').trim().slice(0, 6000);
     return t === '' ? { empty: true } : { text: t };
   });
   if (text.empty || wordCount(text.text) < 2) throw new NoTextError();
 
   // Paso 2: elegir candidatos con un LLM de texto.
   const known = (knownWords || []).slice(0, 300);
-  const system = `Eres un profesor de inglés para hispanohablantes de nivel intermedio (B1). Del texto dado elige hasta 12 palabras o expresiones (phrasal verbs, modismos) útiles para aprender. No elijas palabras muy básicas (the, and, is), ni nombres propios, ni números. Responde SOLO un JSON válido:
+  const system = `Eres un profesor de inglés para hispanohablantes de nivel intermedio (B1). Del texto dado elige hasta 12 palabras útiles para aprender. Casi todas deben ser UNA sola palabra (sustantivo, verbo, adjetivo o adverbio poco común). Solo usa más de una palabra para un phrasal verb, un modismo o un sustantivo compuesto fijo (p. ej. "give up", "boarding pass"); nunca combinaciones libres como adjetivo + sustantivo ("narrow staircase") ni verbo + objeto ("polish the lens"). No elijas palabras muy básicas (the, and, is, every, evening), ni nombres propios, ni números. Responde SOLO un JSON válido:
 {"candidates": [{"word": string, "spanish_meaning": string, "sentence": string}]}
-- "word": forma base (lema) o la expresión tal cual.
+- "word": forma base en minúsculas (verbo en infinitivo sin "to", sustantivo en singular): "climbed" → "climb".
 - "spanish_meaning": significado en español (1 a 4 palabras) según el contexto del texto.
 - "sentence": la frase EXACTA copiada del texto donde aparece.
 No repitas palabras.`;
   const user = `Texto:\n"""\n${text.text}\n"""${known.length ? `\n\nYa conocidas (no las incluyas): ${known.join(', ')}` : ''}`;
   const candidates = await withRetry(async () => {
     const raw = await llmService.generateCompletion([{ role: 'system', content: system }, { role: 'user', content: user }], { jsonMode: true, timeout: 25000 });
-    const list = sanitizeCandidates(raw, text.text, knownWords);
-    return list.length ? { list } : null;
+    if (!raw || !Array.isArray(raw.candidates)) return null;
+    // Lista vacía es una respuesta válida (todo el texto ya es conocido): la app lo explica.
+    return { list: sanitizeCandidates(raw, text.text, knownWords) };
   });
   return { text: text.text, candidates: candidates.list };
 }
