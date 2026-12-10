@@ -114,10 +114,10 @@ routes.get('/readings/:id', async (c) => {
 });
 routes.post('/readings', async (c) => {
   const b = await bodyOf(c);
-  if (!b || typeof b.deck_id !== 'string' || !['generated', 'pasted', 'photo'].includes(b.source) || (b.level != null && !['A2', 'B1', 'B2'].includes(b.level)) || typeof b.title !== 'string' || typeof b.body !== 'string' || !Array.isArray(b.words) || !Array.isArray(b.questions)) return bad(c);
+  if (!b || typeof b.deck_id !== 'string' || !['generated', 'pasted', 'photo'].includes(b.source) || (b.level != null && !['A2', 'B1', 'B2'].includes(b.level)) || typeof b.title !== 'string' || typeof b.body !== 'string' || (b.words != null && !Array.isArray(b.words)) || (b.questions != null && !Array.isArray(b.questions))) return bad(c);
   const db = c.env.DB, user = c.get('user').id; if (!await ownDeck(db, b.deck_id, user)) return missing(c);
   const id = crypto.randomUUID();
-  await db.prepare('INSERT INTO readings (id,user_id,deck_id,source,level,title,body,words,questions) VALUES (?,?,?,?,?,?,?,?,?)').bind(id,user,b.deck_id,b.source,b.level ?? null,b.title,b.body,toJson(b.words),toJson(b.questions)).run();
+  await db.prepare('INSERT INTO readings (id,user_id,deck_id,source,level,title,body,words,questions) VALUES (?,?,?,?,?,?,?,?,?)').bind(id,user,b.deck_id,b.source,b.level ?? null,b.title,b.body,toJson(b.words ?? []),toJson(b.questions ?? [])).run();
   return c.json(readingFromRow(await db.prepare('SELECT * FROM readings WHERE id = ?').bind(id).first()));
 });
 routes.delete('/readings/:id', async (c) => {
