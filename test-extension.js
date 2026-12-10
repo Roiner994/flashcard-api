@@ -1,13 +1,34 @@
 // Pruebas de las rutas de la extensión: link → session → refresh → decks → cards → duplicado → mazo ajeno.
 const L = require('./test-lib');
-const TEST_EMAIL = 'prueba@flashcardia.test';
-const TEST_PASSWORD = 'flashcardia-local';
+const { randomUUID } = require('crypto');
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+// TEST_D1_PATH debe señalar el SQLite de la misma instancia que API_URL.
+const d1Dir = '.wrangler/state/v3/d1/miniflare-D1DatabaseObject';
+function databasePath() {
+  if (process.env.TEST_D1_PATH) return process.env.TEST_D1_PATH;
+  const files = fs.readdirSync(d1Dir).filter((file) => file.endsWith('.sqlite') && file !== 'metadata.sqlite');
+  if (files.length !== 1) throw new Error('Indica TEST_D1_PATH con el SQLite de la API de prueba');
+  return path.join(d1Dir, files[0]);
+}
+function sql(query, params = []) {
+  execFileSync('python3', ['-c', 'import sqlite3,sys,json\nc=sqlite3.connect(sys.argv[1]); c.execute("PRAGMA foreign_keys=ON"); c.execute(sys.argv[2],json.loads(sys.argv[3])); c.commit()', databasePath(), query, JSON.stringify(params)]);
+}
 
 (async () => {
-  const token = await L.login(TEST_EMAIL, TEST_PASSWORD);
-  const other = await L.createTempUser();
-  let deckId, otherDeckId;
+  const user = await L.createTempUser();
+  const TEST_EMAIL = user.email;
+  let other, deckId, otherDeckId;
   try {
+    const token = await L.login(user.email, user.password);
+    other = await L.createTempUser();
+    deckId = randomUUID();
+    otherDeckId = randomUUID();
+    sql('INSERT INTO decks (id, title, user_id) VALUES (?, ?, ?)', [deckId, 'Travel', user.id]);
+    sql('INSERT INTO cards (id, deck_id, front_word) VALUES (?, ?, ?)', [randomUUID(), deckId, 'recommend']);
+    sql('INSERT INTO decks (id, title, user_id) VALUES (?, ?, ?)', [otherDeckId, 'Ajeno', other.id]);
     const noAuth = await L.api('/api/extension/link', {});
     L.check('link sin sesión → 401', noAuth.status === 401);
 
@@ -49,8 +70,6 @@ const TEST_PASSWORD = 'flashcardia-local';
     L.check('cards duplicado de una tarjeta ya sembrada → 409', dup2.status === 409);
 
     // mazo ajeno
-    const mk = await L.sb('/rest/v1/decks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ title: 'Ajeno', user_id: other.id }) });
-    otherDeckId = mk.body[0]?.id;
     const foreign = await L.api('/api/cards', { token: extToken, json: { deck_id: otherDeckId, word: 'luggage' } });
     L.check('cards en mazo ajeno → 404 deck_not_found', foreign.status === 404 && foreign.body.error === 'deck_not_found', String(foreign.status));
     const missing = await L.api('/api/cards', { token: extToken, json: { deck_id: 'no-es-uuid', word: 'luggage' } });
@@ -64,9 +83,8 @@ const TEST_PASSWORD = 'flashcardia-local';
     const decks2 = await L.api('/api/decks', { token: extToken, method: 'GET' });
     L.check('decks no lista mazos ajenos y cuenta la tarjeta nueva', !(decks2.body.decks || []).some((d) => d.id === otherDeckId) && decks2.body.decks.find((d) => d.id === deckId).card_count === travel.card_count + 1);
   } finally {
-    if (deckId) await L.sb(`/rest/v1/cards?deck_id=eq.${deckId}&front_word=ilike.itinerary`, { method: 'DELETE' });
-    if (otherDeckId) await L.sb(`/rest/v1/decks?id=eq.${otherDeckId}`, { method: 'DELETE' });
-    await L.deleteUser(other.id);
+    sql('DELETE FROM "user" WHERE id = ?', [user.id]);
+    if (other) sql('DELETE FROM "user" WHERE id = ?', [other.id]);
   }
   process.exit(L.summary());
 })().catch((e) => { console.error('ERROR', e); process.exit(1); });

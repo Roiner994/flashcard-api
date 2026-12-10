@@ -24,7 +24,7 @@ async function createTempUser() {
 const deleteUser = async () => {};
 
 async function api(path, { token, method = 'POST', json, form, base = API } = {}) {
-  const headers = {};
+  const headers = { Origin: 'http://localhost:8083' };
   if (token) headers.Authorization = `Bearer ${token}`;
   let body;
   if (json !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(json); }
@@ -60,7 +60,8 @@ function blankPng(w = 200, h = 200) {
 // Levanta otra instancia de la API con variables extra (p. ej. tope en 1).
 async function startApi(port, vars = {}) {
   const args = ['wrangler', 'dev', '--port', String(port), '--persist-to', '.wrangler/state'];
-  for (const [key, value] of Object.entries(vars)) args.push('--var', `${key}:${value}`);
+  const authVars = { BETTER_AUTH_SECRET: 'local-dev-only-not-a-secret', BETTER_AUTH_URL: `http://localhost:${port}`, APP_ORIGINS: 'http://localhost:8083', ...vars };
+  for (const [key, value] of Object.entries(authVars)) args.push('--var', `${key}:${value}`);
   if (process.env.TEST_WRANGLER_ENV_FILE) args.push('--env-file', process.env.TEST_WRANGLER_ENV_FILE);
   const child = spawn('npx', ['--no-install', ...args], { cwd: __dirname, env: process.env, stdio: 'ignore', detached: true });
   child.kill = (signal = 'SIGTERM') => { try { process.kill(-child.pid, signal); return true; } catch { return false; } };

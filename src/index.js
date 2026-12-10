@@ -1,6 +1,10 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import extensionAuth from './routes/extension-auth.js';
+import extension from './routes/extension.js';
+import learning from './routes/learning.js';
+import community from './routes/community.js';
+import legacy from './routes/legacy.js';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { createAuth } from './auth.js';
 
@@ -10,6 +14,10 @@ app.use('/api/*', (c, next) => cors({
   credentials: true, exposeHeaders: ['set-auth-token'], allowHeaders: ['Content-Type', 'Authorization'],
 })(c, next));
 app.route('/api/extension', extensionAuth);
+app.route('/api', learning);
+app.route('/api', extension);
+app.route('/api/community', community);
+app.route('/api', legacy);
 app.on(['GET', 'POST'], '/api/auth/*', (c) => createAuth(c.env).handler(c.req.raw));
 
 app.get('/__bench', async (c) => {

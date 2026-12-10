@@ -2,7 +2,7 @@
 // Supabase local y las variables SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY.
 const fs = require('fs');
 const L = require('./test-lib');
-const PHOTO = process.env.PHOTO_PATH || '/private/tmp/claude-501/s/386066891325/scratchpad/ocr-test.jpg';
+const PHOTO = process.env.PHOTO_PATH || require('path').join(__dirname, 'test/fixtures/ocr-test.jpg');
 
 (async () => {
   const user = await L.createTempUser();
