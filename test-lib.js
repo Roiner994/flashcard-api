@@ -3,10 +3,6 @@ const zlib = require('zlib');
 const { spawn } = require('child_process');
 
 const API = process.env.API_URL || 'http://127.0.0.1:3056';
-const SB = process.env.SUPABASE_URL || 'http://127.0.0.1:54321';
-const ANON = process.env.SUPABASE_ANON_KEY;
-const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
 let ok = 0, fail = 0;
 function check(name, pass, extra = '') {
   if (pass) ok++; else fail++;
@@ -14,21 +10,18 @@ function check(name, pass, extra = '') {
 }
 const summary = () => { console.log(`\n${ok} OK, ${fail} fallos`); return fail ? 1 : 0; };
 
-async function sb(path, init = {}, key = SERVICE) {
-  const r = await fetch(`${SB}${path}`, { ...init, headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(init.headers || {}) } });
-  return { status: r.status, body: await r.json().catch(() => ({})) };
-}
 async function login(email, password) {
-  const r = await sb('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email, password }) }, ANON);
-  return r.body.access_token;
+  const result = await api('/api/auth/sign-in/email', { json: { email, password } });
+  return result.body.token;
 }
 async function createTempUser() {
   const email = `tmp-${Date.now()}-${Math.floor(Math.random() * 1e6)}@flashcardia.test`;
   const password = 'tmp-local-pass-1';
-  const r = await sb('/auth/v1/admin/users', { method: 'POST', body: JSON.stringify({ email, password, email_confirm: true }) });
-  return { id: r.body.id, email, password };
+  const result = await api('/api/auth/sign-up/email', { json: { email, password, name: 'Test' } });
+  if (!result.body.user?.id) throw new Error(`sign-up failed: ${result.status}`);
+  return { id: result.body.user.id, email, password };
 }
-const deleteUser = (id) => sb(`/auth/v1/admin/users/${id}`, { method: 'DELETE' });
+const deleteUser = async () => {};
 
 async function api(path, { token, method = 'POST', json, form, base = API } = {}) {
   const headers = {};
@@ -65,12 +58,17 @@ function blankPng(w = 200, h = 200) {
 }
 
 // Levanta otra instancia de la API con variables extra (p. ej. tope en 1).
-async function startApi(port, env) {
-  const child = spawn('node', ['api/index.js'], { cwd: __dirname, env: { ...process.env, ...env, PORT: String(port) }, stdio: 'ignore' });
-  for (let i = 0; i < 40; i++) {
-    try { await fetch(`http://127.0.0.1:${port}/api/decks`); return child; } catch (_) { await new Promise((r) => setTimeout(r, 250)); }
+async function startApi(port, vars = {}) {
+  const args = ['wrangler', 'dev', '--port', String(port), '--persist-to', '.wrangler/state'];
+  for (const [key, value] of Object.entries(vars)) args.push('--var', `${key}:${value}`);
+  if (process.env.TEST_WRANGLER_ENV_FILE) args.push('--env-file', process.env.TEST_WRANGLER_ENV_FILE);
+  const child = spawn('npx', ['--no-install', ...args], { cwd: __dirname, env: process.env, stdio: 'ignore', detached: true });
+  child.kill = (signal = 'SIGTERM') => { try { process.kill(-child.pid, signal); return true; } catch { return false; } };
+  for (let i = 0; i < 240; i++) {
+    if (child.exitCode !== null) throw new Error(`wrangler terminó: ${child.exitCode}`);
+    try { await fetch(`http://127.0.0.1:${port}/api/auth/get-session`); return child; } catch (_) { await new Promise((r) => setTimeout(r, 250)); }
   }
-  child.kill(); throw new Error('no arrancó la API de prueba');
+  child.kill(); throw new Error('no arrancó la API de prueba en 60 s');
 }
 
-module.exports = { API, SB, ANON, SERVICE, check, summary, sb, login, createTempUser, deleteUser, api, imageForm, blankPng, startApi };
+module.exports = { API, check, summary, login, createTempUser, deleteUser, api, imageForm, blankPng, startApi };

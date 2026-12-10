@@ -1,8 +1,15 @@
 import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import extensionAuth from './routes/extension-auth.js';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { createAuth } from './auth.js';
 
 const app = new Hono();
+app.use('/api/*', (c, next) => cors({
+  origin: (origin) => (c.env.APP_ORIGINS || '').split(',').map((item) => item.trim()).includes(origin) ? origin : null,
+  credentials: true, exposeHeaders: ['set-auth-token'], allowHeaders: ['Content-Type', 'Authorization'],
+})(c, next));
+app.route('/api/extension', extensionAuth);
 app.on(['GET', 'POST'], '/api/auth/*', (c) => createAuth(c.env).handler(c.req.raw));
 
 app.get('/__bench', async (c) => {
