@@ -3,3 +3,6 @@ node_modules
 .DS_Store
 .vercel
 package-lock.json
+.env.test.local
+.wrangler/
+.dev.vars
