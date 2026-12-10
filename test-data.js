@@ -9,6 +9,10 @@ function sql(query, params = []) {
   execFileSync('python3', ['-c', 'import sqlite3,sys,json\nc=sqlite3.connect(sys.argv[1]); c.execute("PRAGMA foreign_keys=ON"); c.execute(sys.argv[2],json.loads(sys.argv[3])); c.commit()', db, query, JSON.stringify(params)]);
 }
 (async () => {
+  process.env.TEST_WRANGLER_ENV_FILE = '/dev/null';
+  execFileSync('npx', ['--no-install', 'wrangler', 'd1', 'migrations', 'apply', 'flashcardia', '--local'], { stdio: 'ignore', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+  const child = await L.startApi(3056);
+  try {
   const { attemptFromRow } = await import('./src/db/rows.js');
   L.check('T3b-3 missed_words se convierte a arreglo', Array.isArray(attemptFromRow({missed_words:'["word"]'}).missed_words));
   const a = await L.createTempUser(), b = await L.createTempUser();
@@ -64,5 +68,6 @@ function sql(query, params = []) {
     const foreign = await upload(bytes,'image/png',`kind=card-image&ext=png&deck_id=${db.id}`);
     L.check('T3b-7 archivos R2, bytes, tipo y límites', image.status === 200 && fetched.status === 200 && fetched.headers.get('content-type') === 'image/png' && fetched.headers.get('cache-control') === 'public, max-age=31536000, immutable' && got.equals(bytes) && large.status === 413 && invalid.status === 400 && foreign.status === 404, JSON.stringify([image.status,large.status,invalid.status,foreign.status]));
   } finally { sql('DELETE FROM "user" WHERE id IN (?, ?)', [a.id,b.id]); }
-  process.exit(L.summary());
+  process.exitCode = L.summary();
+  } finally { child.kill(); }
 })().catch(e => { console.error('ERROR', e); process.exit(1); });

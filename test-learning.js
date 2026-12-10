@@ -1,5 +1,5 @@
 // Pruebas de C1 (define, capture/photo, reading/generate). Requiere la API en API_URL (3056 por defecto),
-// Supabase local y las variables SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY.
+// Requiere la API local y los proveedores de IA configurados.
 const fs = require('fs');
 const L = require('./test-lib');
 const PHOTO = process.env.PHOTO_PATH || require('path').join(__dirname, 'test/fixtures/ocr-test.jpg');

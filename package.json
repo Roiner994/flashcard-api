@@ -3,24 +3,15 @@
   "version": "1.0.0",
   "description": "Serverless API for generating language learning flashcards using Groq",
   "scripts": {
-    "dev": "nodemon api/index.js",
-    "start": "node api/index.js"
+    "dev": "wrangler dev",
+    "test": "npx --no-install wrangler d1 migrations apply flashcardia --local && node test-schema.js && node test-auth.js && node test-community.js && node test-data.js && node test-pronunciation.js",
+    "test:ia": "node test-learning.js && node test-extension.js"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.104.1",
-    "axios": "^1.6.2",
     "better-auth": "^1.7.30",
-    "cors": "^2.8.5",
-    "dotenv": "^16.3.1",
-    "express": "^4.18.2",
-    "groq-sdk": "^0.3.3",
-    "hono": "^5.0.1",
-    "kysely": "^0.29.9",
-    "kysely-d1": "^0.4.0",
-    "multer": "^2.5.0"
+    "hono": "^5.0.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14",
     "wrangler": "^4.173.0"
   }
 }
