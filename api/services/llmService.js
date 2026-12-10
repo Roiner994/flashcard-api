@@ -1,4 +1,13 @@
-const axios = require('axios');
+async function post(url, payload, { headers, timeout }) {
+  const res = await fetch(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(timeout) });
+  if (!res.ok) {
+    const error = new Error(`Request failed with status code ${res.status}`);
+    error.response = { status: res.status, headers: Object.fromEntries(res.headers) };
+    throw error;
+  }
+  const data = await res.json();
+  return { data };
+}
 
 class LLMService {
   constructor() {
@@ -90,7 +99,7 @@ class LLMService {
       }],
       response_format: jsonMode ? { type: 'json_object' } : undefined,
     };
-    const send = () => axios.post('https://api.groq.com/openai/v1/chat/completions', payload, {
+    const send = () => post('https://api.groq.com/openai/v1/chat/completions', payload, {
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       timeout,
     });
@@ -128,7 +137,7 @@ class LLMService {
       response_format: options.jsonMode ? { type: 'json_object' } : undefined,
     };
 
-    const response = await axios.post(provider.url, payload, {
+    const response = await post(provider.url, payload, {
       headers: {
         'Authorization': `Bearer ${provider.apiKey}`,
         'Content-Type': 'application/json',
@@ -166,7 +175,7 @@ class LLMService {
     }
 
     const url = `${provider.url}?key=${provider.apiKey}`;
-    const response = await axios.post(url, payload, {
+    const response = await post(url, payload, {
       headers: { 'Content-Type': 'application/json' },
       timeout: 15000,
     });

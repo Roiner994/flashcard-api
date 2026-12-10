@@ -4,3 +4,5 @@ node_modules
 .vercel
 package-lock.json
 .env.test.local
+.wrangler/
+.dev.vars

@@ -1,0 +1,17 @@
+name = "flashcardia-api"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flashcardia"
+database_id = "local-flashcardia"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "flashcardia-media"
+
+[dev]
+port = 3055
