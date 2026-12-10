@@ -61,6 +61,7 @@ async function define({ word, sentence }) {
 {"word": string, "spanish_meaning": string, "definition": string, "phonetic": string, "part_of_speech": string, "examples": string[]}
 Reglas:
 - "word": la forma base (lema) de la palabra SEGÚN SU FUNCIÓN en la frase: verbo conjugado -> infinitivo ("booked" -> "book", "is running" -> "run"); sustantivo plural -> singular. Si en la frase funciona como adjetivo o sustantivo, se queda como está ("an overwhelming crowd" -> "overwhelming", "a tall building" -> "building"). Si es una expresión o frase de varias palabras, devuélvela tal cual. "word", "spanish_meaning" y "part_of_speech" deben corresponder a la misma función.
+- Si el texto dado tiene VARIAS palabras, todo el JSON describe ese texto completo, nunca una sola de sus palabras: "word" es el texto tal cual, "spanish_meaning" traduce el texto entero (puede usar hasta 8 palabras), "phonetic" es la pronunciación del texto entero y "part_of_speech" es "phrase". Ej.: "mark dangerous coastlines" -> "señalar costas peligrosas".
 - "spanish_meaning": el significado en español (1 a 4 palabras) que corresponde al USO en la frase dada, no el más común. Ej.: "book" en "I need to book a table" = "reservar".
 - "definition": definición simple en inglés (una frase, nivel A2-B1) para ese mismo uso.
 - "phonetic": pronunciación IPA SIN barras ni corchetes.
