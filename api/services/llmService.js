@@ -63,7 +63,9 @@ function buildProviders(env, only, userKey = null) {
   const openrouter = goodKey(env.OPENROUTER_API_KEY);
   if (openrouter) {
     list.push({ id: 'openrouter', type: 'openai', key: openrouter, base: root('openrouter', 'https://openrouter.ai'), chatPath: '/api/v1/chat/completions',
-      textModel: env.OPENROUTER_MODEL || 'google/gemma-4-31b-it:free' });
+      // Los gratis se saturan seguido (429 del proveedor de origen): OpenRouter prueba los de `models` en orden.
+      textModel: env.OPENROUTER_MODEL || 'nvidia/nemotron-3.5-super-vl:free',
+      fallbackModels: env.OPENROUTER_MODEL ? undefined : ['google/gemma-4-31b-it:free', 'z-ai/glm-5.3:free'] });
   }
   const gemini = goodKey(env.GEMINI_API_KEY);
   if (gemini) {
@@ -146,11 +148,12 @@ function createLlm(env = {}, { onAttempt = () => {}, only = null, userKey = null
   async function openai(p, messages, { jsonMode, timeout = 15000, model = p.textModel, reasoningEffort }) {
     const { data } = await post(`${p.base}${p.chatPath}`, {
       model, messages, response_format: jsonMode ? { type: 'json_object' } : undefined,
+      models: p.fallbackModels && model === p.textModel ? [model, ...p.fallbackModels] : undefined,
       // Solo Groq (gpt-oss) entiende reasoning_effort; menos razonamiento = menos tokens gastados (precarga A3).
       reasoning_effort: reasoningEffort && p.id === 'groq' ? reasoningEffort : undefined,
     }, { headers: { Authorization: `Bearer ${p.key}` }, timeout });
     const content = data.choices?.[0]?.message?.content;
-    return { value: jsonMode ? parseJson(content) : content, usage: data.usage, model };
+    return { value: jsonMode ? parseJson(content) : content, usage: data.usage, model: data.model || model };
   }
 
   async function gemini(p, { system, parts, contents }, { jsonMode, timeout = 15000 }) {
