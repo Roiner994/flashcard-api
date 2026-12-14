@@ -18,6 +18,8 @@ export const PROVIDERS = [
   // Para volver a probarlo: PREFILL_WAI=1.
   { id: 'workers_ai', neurons: ['PREFILL_WAI_NEURONS', 2500], cost: 237, optIn: 'PREFILL_WAI' },
   { id: 'openrouter', requests: ['PREFILL_OPENROUTER_REQUESTS', 12], cost: 1 },
+  // Plan gratis de Mistral: tope chico hasta medir su limite real en la consola.
+  { id: 'mistral', requests: ['PREFILL_MISTRAL_REQUESTS', 50], cost: 1 },
 ];
 const NEURONS_IN = 26.668 / 1000, NEURONS_OUT = 204.805 / 1000; // por token (llama-3.3-70b)
 

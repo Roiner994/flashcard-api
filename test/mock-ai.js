@@ -63,7 +63,7 @@ const server = http.createServer(async (req, res) => {
   if (path === '/__mock/config') { Object.assign(state, { fail: body.fail ?? state.fail, bad: (body.bad ?? state.bad).map((w) => w.toLowerCase()), skip: (body.skip ?? state.skip).map((w) => w.toLowerCase()), whisperText: body.whisperText ?? state.whisperText, invalidKeys: body.invalidKeys ?? state.invalidKeys, quotaKeys: body.quotaKeys ?? state.quotaKeys }); return json(res, 200, { ok: true }); }
   if (path === '/__mock/calls') return json(res, 200, { calls: state.calls });
 
-  const m = path.match(/^\/(groq|openrouter|together|gemini|workers-ai)\//);
+  const m = path.match(/^\/(groq|openrouter|mistral|together|gemini|workers-ai)\//);
   if (!m) return json(res, 404, { error: 'unknown' });
   const provider = m[1] === 'workers-ai' ? 'workers_ai' : m[1];
   const record = (route, extra = {}) => state.calls.push({ provider, route, path, key: req.headers.authorization || req.headers['x-goog-api-key'] || null, url: req.url, body, ...extra });

@@ -50,6 +50,8 @@ async function unit() {
   L.check('A2-4 Gemini estable (no el retirado)', d.find((p) => p.id === 'gemini').text === 'gemini-3.5-flash-lite');
   L.check('A2-1 Workers AI no necesita clave: aparece solo con el binding', createLlm({ AI: {} }).describe().map((p) => p.id).join() === 'workers_ai' && createLlm({}).describe().length === 0);
   L.check('A2-4 Together (pago) queda al final', d[d.length - 1].id === 'together');
+  const m = createLlm({ GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', MISTRAL_API_KEY: 'k', GEMINI_API_KEY: 'k', TOGETHER_API_KEY: 'k' }).describe().map((p) => p.id).join();
+  L.check('A2-4 Mistral (gratis) va después de OpenRouter y antes de Gemini', m === 'groq,openrouter,mistral,gemini,together', m);
 }
 
 (async () => {
@@ -148,6 +150,14 @@ async function unit() {
     const c8 = (await calls()).filter((c) => c.route === 'vision').map((c) => c.provider).join();
     L.check('A2-3 visión de Groq falla → responde Workers AI', ph.status === 200 && ph.body.candidates?.[0]?.word === 'lighthouse' && c8 === 'groq,workers_ai', `${ph.status} ${c8}`);
 
+    // OpenRouter salta entre modelos gratis: tanda de 3 saturada (429) -> segunda tanda; luego sigue la cadena
+    await reset(); await config({ fail: { groq: 500, workers_ai: 500, openrouter: 429 } });
+    const UR = await newUser();
+    const orr = await define(UR.token, word());
+    const orc = (await calls()).filter((c) => c.provider === 'openrouter');
+    L.check('A2-4 OpenRouter saturado: prueba dos tandas de 3 modelos gratis distintos y recién después pasa a Gemini',
+      orr.status === 200 && orc.length === 2 && orc.every((c) => c.body.models.length === 3 && c.body.models.every((x) => x.endsWith(':free')))
+      && new Set(orc.flatMap((c) => c.body.models)).size === 6 && (await calls()).at(-1).provider === 'gemini', JSON.stringify(orc.map((c) => c.body.models)));
     // A2-4: Gemini con la clave en la cabecera y Together al final
     await reset(); await config({ fail: { groq: 500, workers_ai: 500, openrouter: 500 } });
     const U9 = await newUser();

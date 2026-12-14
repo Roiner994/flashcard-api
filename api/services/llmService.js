@@ -1,5 +1,5 @@
 // Cadena de proveedores de IA. Se arma por pedido desde `env` (el binding `AI` de Workers AI
-// llega por c.env, no por process.env). Orden de texto: Groq -> Workers AI -> OpenRouter gratis ->
+// llega por c.env, no por process.env). Orden de texto: Groq -> Workers AI -> OpenRouter gratis -> Mistral gratis ->
 // Gemini -> Together (pago, ultimo). Vision: Groq -> Workers AI -> Gemini. Whisper: Groq -> Workers AI.
 
 async function post(url, payload, { headers, timeout }) {
@@ -37,6 +37,17 @@ function parseJson(text) {
 const goodKey = (v) => (typeof v === 'string' && v && !v.includes('your_') ? v : null);
 
 // Lista de proveedores segun lo configurado. `only`: ids permitidos (lo usa la precarga, E3).
+const OPENROUTER_FREE = ['nvidia/nemotron-3.5-super-vl:free', 'meta/muse-ember-1.1:free', 'google/gemma-4-31b-it:free',
+  'z-ai/glm-5.3:free', 'google/gemma-4-26b-a4b-it:free', 'recursive/flint-v1.1:free'];
+const OPENROUTER_BATCH = 3; // maximo que acepta `models`
+function openrouterModels(env) {
+  const custom = String(env.OPENROUTER_MODELS || env.OPENROUTER_MODEL || '').split(',').map((m) => m.trim()).filter(Boolean);
+  const all = custom.length ? custom : OPENROUTER_FREE;
+  const batches = [];
+  for (let i = 0; i < all.length; i += OPENROUTER_BATCH) batches.push(all.slice(i, i + OPENROUTER_BATCH));
+  return { textModel: all[0], modelBatches: batches };
+}
+
 function buildProviders(env, only, userKey = null) {
   const mock = mockRoot(env);
   const root = (id, real) => (mock ? `${mock}/${id}` : real);
@@ -63,9 +74,15 @@ function buildProviders(env, only, userKey = null) {
   const openrouter = goodKey(env.OPENROUTER_API_KEY);
   if (openrouter) {
     list.push({ id: 'openrouter', type: 'openai', key: openrouter, base: root('openrouter', 'https://openrouter.ai'), chatPath: '/api/v1/chat/completions',
-      // Los gratis se saturan seguido (429 del proveedor de origen): OpenRouter prueba los de `models` en orden.
-      textModel: env.OPENROUTER_MODEL || 'nvidia/nemotron-3.5-super-vl:free',
-      fallbackModels: env.OPENROUTER_MODEL ? undefined : ['google/gemma-4-31b-it:free', 'z-ai/glm-5.3:free'] });
+      // Los gratis se saturan seguido (429 del proveedor de origen). OpenRouter prueba hasta 3 modelos por pedido
+      // (`models`); si toda la tanda esta saturada se prueba la siguiente. Lista propia: OPENROUTER_MODELS (coma).
+      ...openrouterModels(env) });
+  }
+  // Plan gratis «Experiment» de Mistral (una clave, sin tarjeta).
+  const mistral = goodKey(env.MISTRAL_API_KEY);
+  if (mistral) {
+    list.push({ id: 'mistral', type: 'openai', key: mistral, base: root('mistral', 'https://api.mistral.ai'), chatPath: '/v1/chat/completions',
+      textModel: env.MISTRAL_MODEL || 'mistral-small-latest' });
   }
   const gemini = goodKey(env.GEMINI_API_KEY);
   if (gemini) {
@@ -146,12 +163,22 @@ function createLlm(env = {}, { onAttempt = () => {}, only = null, userKey = null
   const list = () => buildProviders(env, only, userKey);
 
   async function openai(p, messages, { jsonMode, timeout = 15000, model = p.textModel, reasoningEffort }) {
-    const { data } = await post(`${p.base}${p.chatPath}`, {
-      model, messages, response_format: jsonMode ? { type: 'json_object' } : undefined,
-      models: p.fallbackModels && model === p.textModel ? [model, ...p.fallbackModels] : undefined,
-      // Solo Groq (gpt-oss) entiende reasoning_effort; menos razonamiento = menos tokens gastados (precarga A3).
-      reasoning_effort: reasoningEffort && p.id === 'groq' ? reasoningEffort : undefined,
-    }, { headers: { Authorization: `Bearer ${p.key}` }, timeout });
+    // Con tandas (OpenRouter): se pasa a la siguiente solo si la tanda entera esta saturada o ya no existe.
+    const batches = p.modelBatches && model === p.textModel ? p.modelBatches : [[model]];
+    let data;
+    for (let i = 0; i < batches.length; i += 1) {
+      try {
+        ({ data } = await post(`${p.base}${p.chatPath}`, {
+          model: batches[i][0], messages, response_format: jsonMode ? { type: 'json_object' } : undefined,
+          models: batches[i].length > 1 ? batches[i] : undefined,
+          // Solo Groq (gpt-oss) entiende reasoning_effort; menos razonamiento = menos tokens gastados (precarga A3).
+          reasoning_effort: reasoningEffort && p.id === 'groq' ? reasoningEffort : undefined,
+        }, { headers: { Authorization: `Bearer ${p.key}` }, timeout }));
+        break;
+      } catch (error) {
+        if (i === batches.length - 1 || ![429, 404, 503].includes(error?.response?.status)) throw error;
+      }
+    }
     const content = data.choices?.[0]?.message?.content;
     return { value: jsonMode ? parseJson(content) : content, usage: data.usage, model: data.model || model };
   }
