@@ -37,15 +37,20 @@ function parseJson(text) {
 const goodKey = (v) => (typeof v === 'string' && v && !v.includes('your_') ? v : null);
 
 // Lista de proveedores segun lo configurado. `only`: ids permitidos (lo usa la precarga, E3).
-const OPENROUTER_FREE = ['nvidia/nemotron-3.5-super-vl:free', 'meta/muse-ember-1.1:free', 'google/gemma-4-31b-it:free',
-  'z-ai/glm-5.3:free', 'google/gemma-4-26b-a4b-it:free', 'recursive/flint-v1.1:free'];
+// Tandas de modelos gratis de OpenRouter (maximo 3 por pedido). Casi todos «razonan» antes de responder y una tanda
+// de precarga pasaba de 30 s: la primera tanda son los que dejan apagar el razonamiento (~9 s medidos, 2026-12-16);
+// la segunda no lo permite (400 si se apaga) y va con el minimo. La lista de gratis cambia seguido: revisarla.
+const OPENROUTER_BATCHES = [
+  { models: ['nvidia/nemotron-3.5-super-vl:free', 'nvidia/nemotron-3.5-lightning:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'], reasoning: { enabled: false } },
+  { models: ['z-ai/glm-5.3:free', 'google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free'], reasoning: { effort: 'low' } },
+];
 const OPENROUTER_BATCH = 3; // maximo que acepta `models`
 function openrouterModels(env) {
   const custom = String(env.OPENROUTER_MODELS || env.OPENROUTER_MODEL || '').split(',').map((m) => m.trim()).filter(Boolean);
-  const all = custom.length ? custom : OPENROUTER_FREE;
+  if (!custom.length) return { textModel: OPENROUTER_BATCHES[0].models[0], modelBatches: OPENROUTER_BATCHES };
   const batches = [];
-  for (let i = 0; i < all.length; i += OPENROUTER_BATCH) batches.push(all.slice(i, i + OPENROUTER_BATCH));
-  return { textModel: all[0], modelBatches: batches };
+  for (let i = 0; i < custom.length; i += OPENROUTER_BATCH) batches.push({ models: custom.slice(i, i + OPENROUTER_BATCH) });
+  return { textModel: custom[0], modelBatches: batches };
 }
 
 function buildProviders(env, only, userKey = null) {
@@ -163,20 +168,21 @@ function createLlm(env = {}, { onAttempt = () => {}, only = null, userKey = null
   const list = () => buildProviders(env, only, userKey);
 
   async function openai(p, messages, { jsonMode, timeout = 15000, model = p.textModel, reasoningEffort }) {
-    // Con tandas (OpenRouter): se pasa a la siguiente solo si la tanda entera esta saturada o ya no existe.
-    const batches = p.modelBatches && model === p.textModel ? p.modelBatches : [[model]];
+    // Con tandas (OpenRouter): se pasa a la siguiente si la tanda entera esta saturada, ya no existe o rechaza el ajuste.
+    const batches = p.modelBatches && model === p.textModel ? p.modelBatches : [{ models: [model] }];
     let data;
     for (let i = 0; i < batches.length; i += 1) {
+      const { models, reasoning } = batches[i];
       try {
         ({ data } = await post(`${p.base}${p.chatPath}`, {
-          model: batches[i][0], messages, response_format: jsonMode ? { type: 'json_object' } : undefined,
-          models: batches[i].length > 1 ? batches[i] : undefined,
+          model: models[0], messages, response_format: jsonMode ? { type: 'json_object' } : undefined,
+          models: models.length > 1 ? models : undefined, reasoning,
           // Solo Groq (gpt-oss) entiende reasoning_effort; menos razonamiento = menos tokens gastados (precarga A3).
           reasoning_effort: reasoningEffort && p.id === 'groq' ? reasoningEffort : undefined,
         }, { headers: { Authorization: `Bearer ${p.key}` }, timeout }));
         break;
       } catch (error) {
-        if (i === batches.length - 1 || ![429, 404, 503].includes(error?.response?.status)) throw error;
+        if (i === batches.length - 1 || ![400, 404, 429, 503].includes(error?.response?.status)) throw error;
       }
     }
     const content = data.choices?.[0]?.message?.content;

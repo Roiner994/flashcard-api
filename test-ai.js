@@ -186,7 +186,7 @@ async function unit() {
     const orc = (await calls()).filter((c) => c.provider === 'openrouter');
     L.check('A2-4 OpenRouter saturado: prueba dos tandas de 3 modelos gratis distintos y recién después pasa a Gemini',
       orr.status === 200 && orc.length === 2 && orc.every((c) => c.body.models.length === 3 && c.body.models.every((x) => x.endsWith(':free')))
-      && new Set(orc.flatMap((c) => c.body.models)).size === 6 && (await calls()).at(-1).provider === 'gemini', JSON.stringify(orc.map((c) => c.body.models)));
+      && new Set(orc.flatMap((c) => c.body.models)).size === 6 && orc[0].body.reasoning?.enabled === false && orc[1].body.reasoning?.effort === 'low' && (await calls()).at(-1).provider === 'gemini', JSON.stringify(orc.map((c) => c.body.models)));
     // A2-4: Gemini con la clave en la cabecera y Together al final
     await reset(); await config({ fail: { groq: 500, workers_ai: 500, openrouter: 500 } });
     const U9 = await newUser();
